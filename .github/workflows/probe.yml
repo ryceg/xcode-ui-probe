@@ -1,0 +1,49 @@
+name: Xcode UI probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      XCODE: /Applications/Xcode_27.2.app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: nightscout/Trio
+          path: trio
+          submodules: recursive
+          persist-credentials: false
+      - name: Environment
+        run: |
+          mkdir -p out
+          sudo xcode-select -s "$XCODE"
+          { sw_vers; xcodebuild -version; echo "console user: $(stat -f %Su /dev/console)"; sysctl kern.hv_vmm_present; } | tee out/env.txt
+          swiftc axdump.swift -o axdump
+      - name: Open Trio in Xcode
+        run: |
+          open -a "$XCODE" trio/Trio.xcworkspace
+          sleep 90
+          screencapture -x out/1-open.png || echo "screencapture failed"
+          ./axdump --menus > out/1-open.txt || true
+          head -60 out/1-open.txt; tail -1 out/1-open.txt
+      - name: Open Settings with a real menu press
+        if: always()
+        run: |
+          osascript -e 'tell application "Xcode" to activate' -e 'delay 2' \
+            -e 'tell application "System Events" to keystroke "," using command down' || true
+          sleep 10
+          screencapture -x out/2-settings.png || true
+          ./axdump > out/2-settings.txt || true
+          grep -n "AXWindow\|Account" out/2-settings.txt | head -30
+      - name: Find Xcode Cloud commands
+        if: always()
+        run: grep -n -i "cloud" out/*.txt | head -40 || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: probe
+          path: out
