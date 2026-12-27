@@ -1,0 +1,36 @@
+name: Xcode account screen
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  accounts:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      XCODE: /Applications/Xcode_27.2.app
+    steps:
+      - uses: actions/checkout@v5
+      - name: Open the Apple account sheet (enters nothing)
+        run: |
+          set +e
+          mkdir -p out
+          sudo xcode-select -s "$XCODE"
+          defaults write com.apple.dt.Xcode IDEIndexDisable -bool YES
+          swiftc axdrive.swift -o axdrive || exit 1
+          snap() { screencapture -x "out/$1.png"; ./axdrive dump > "out/$1.txt"; echo "--- $1: $(tail -1 "out/$1.txt")"; grep "AXWindow\|AXSheet" "out/$1.txt" | head -5; }
+          exec > >(tee out/log.txt) 2>&1
+          open -a "$XCODE"; sleep 30
+          ./axdrive switches-off; sleep 3
+          for b in "Continue" "Install" "Done" "Download & Install"; do ./axdrive press "$b" AXButton && break; done
+          sleep 25; ./axdrive press Continue AXButton; sleep 3; snap 1-ready
+          osascript -e 'tell application "Xcode" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "," using command down'
+          sleep 8; ./axdrive select "Apple Accounts"; sleep 5; snap 2-accounts
+          for b in "Add Apple Account…" "Add Account…" "Add Apple Account" "Sign In…" "Add"; do ./axdrive press "$b" AXButton && break; done
+          sleep 15; snap 3-sign-in
+          exit 0
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: probe
+          path: out
