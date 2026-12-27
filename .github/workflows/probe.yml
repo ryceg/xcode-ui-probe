@@ -17,31 +17,32 @@ jobs:
           path: trio
           submodules: recursive
           persist-credentials: false
-      - name: Environment
+      - name: Drive Xcode
         run: |
+          set +e
           mkdir -p out
           sudo xcode-select -s "$XCODE"
-          { sw_vers; xcodebuild -version; echo "console user: $(stat -f %Su /dev/console)"; sysctl kern.hv_vmm_present; } | tee out/env.txt
-          swiftc axdump.swift -o axdump
-      - name: Open Trio in Xcode
-        run: |
-          open -a "$XCODE" trio/Trio.xcworkspace
-          sleep 90
-          screencapture -x out/1-open.png || echo "screencapture failed"
-          ./axdump --menus > out/1-open.txt || true
-          head -60 out/1-open.txt; tail -1 out/1-open.txt
-      - name: Open Settings with a real menu press
-        if: always()
-        run: |
-          osascript -e 'tell application "Xcode" to activate' -e 'delay 2' \
-            -e 'tell application "System Events" to keystroke "," using command down' || true
-          sleep 10
-          screencapture -x out/2-settings.png || true
-          ./axdump > out/2-settings.txt || true
-          grep -n "AXWindow\|Account" out/2-settings.txt | head -30
-      - name: Find Xcode Cloud commands
-        if: always()
-        run: grep -n -i "cloud" out/*.txt | head -40 || true
+          { sw_vers; xcodebuild -version; } | tee out/env.txt
+          swiftc axdrive.swift -o axdrive || exit 1
+          snap() { screencapture -x "out/$1.png"; ./axdrive dump > "out/$1.txt"; echo "--- $1: $(tail -1 "out/$1.txt")"; grep AXWindow "out/$1.txt" | head -5; }
+          exec > >(tee out/log.txt) 2>&1
+
+          open -a "$XCODE" trio/Trio.xcworkspace; sleep 60; snap 1-first-launch
+          ./axdrive switches-off; sleep 3; snap 2-switches-off
+          for b in "Continue" "Install" "Done" "Get Started" "Download & Install"; do ./axdrive press "$b" AXButton && break; done
+          sleep 30; snap 3-after-components
+          for b in "Trust and Open" "Trust & Open" "Trust" "Continue" "Close" "Skip" "Not Now"; do ./axdrive press "$b" AXButton && break; done
+          sleep 45; snap 4-project
+          grep -q Trio out/4-project.txt || { open -a "$XCODE" trio/Trio.xcworkspace; sleep 60; ./axdrive press "Trust and Open" AXButton; sleep 30; snap 4b-project; }
+
+          ./axdrive press createWorkflow: AXMenuItem; sleep 20; snap 5-create-workflow
+          ./axdrive press Cancel AXButton; sleep 3
+
+          osascript -e 'tell application "Xcode" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "," using command down'
+          sleep 10; snap 6-settings
+          for r in AXButton AXRadioButton AXRow AXStaticText; do ./axdrive press "Apple Accounts" $r && break; ./axdrive press "Accounts" $r && break; done
+          sleep 5; snap 7-accounts
+          exit 0
       - uses: actions/upload-artifact@v6
         if: always()
         with:
