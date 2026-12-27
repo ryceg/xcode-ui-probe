@@ -1,0 +1,59 @@
+name: Indexing comparison
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        index: ["on", "off"]
+    env:
+      XCODE: /Applications/Xcode_27.2.app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: nightscout/Trio
+          path: trio
+          submodules: recursive
+          persist-credentials: false
+      - name: Drive Xcode without polling menus
+        run: |
+          set +e
+          mkdir -p out
+          sudo xcode-select -s "$XCODE"
+          [ "${{ matrix.index }}" = off ] && defaults write com.apple.dt.Xcode IDEIndexDisable -bool YES
+          swiftc axdrive.swift -o axdrive || exit 1
+          snap() { screencapture -x "out/$1.png"; ./axdrive dump --menus > "out/$1.txt"; echo "--- $1: $(tail -1 "out/$1.txt")"; grep "^AXWindow" "out/$1.txt"; }
+          ping() { s=$(date +%s); osascript -e 'with timeout of 20 seconds' -e 'tell application "Xcode" to get name of windows' -e 'end timeout'; echo "xcode reply $1: rc=$? $(( $(date +%s) - s ))s"; }
+          exec > >(tee out/log.txt) 2>&1
+          echo "indexing ${{ matrix.index }}"
+          open -a "$XCODE" trio/Trio.xcworkspace; sleep 60
+          ./axdrive switches-off; sleep 3
+          for b in "Continue" "Install" "Done" "Download & Install"; do ./axdrive press "$b" AXButton && break; done
+          sleep 30; ./axdrive press Continue AXButton; sleep 30; ./axdrive press Continue AXButton
+          for t in 0 60 120 180 240 300 360; do
+            st=$(./axdrive dump | grep "Activity Status" | sed 's/.*AXValue=//')
+            echo "t=$t load=$(sysctl -n vm.loadavg) indexers=$(pgrep -f 'SKAgent|swift-frontend|sourcekit' | wc -l | tr -d ' ') status=$st"
+            ping "t=$t"; sleep 55
+          done
+          snap 1-loaded
+          osascript -e 'tell application "Xcode" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "," using command down'
+          sleep 8; ./axdrive select "Apple Accounts"; sleep 5; snap 2-accounts
+          ./axdrive press "Sign In…" AXButton; sleep 12; snap 3-sign-in
+          ./axdrive press "Cancel" AXButton; sleep 3
+          osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 3
+          ./axdrive press Integrate AXMenuBarItem; sleep 2; screencapture -x out/4-menu.png
+          ./axdrive enabled createWorkflow: && echo "Create Workflow ENABLED" || echo "Create Workflow disabled"
+          osascript -e 'tell application "System Events" to key code 53'; sleep 3
+          ping "after opening one menu"
+          exit 0
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: index-${{ matrix.index }}
+          path: out
