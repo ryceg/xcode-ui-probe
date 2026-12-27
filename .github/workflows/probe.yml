@@ -6,7 +6,7 @@ permissions:
 jobs:
   probe:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       XCODE: /Applications/Xcode_27.2.app
     steps:
@@ -35,13 +35,24 @@ jobs:
           sleep 45; snap 4-project
           grep -q Trio out/4-project.txt || { open -a "$XCODE" trio/Trio.xcworkspace; sleep 60; ./axdrive press "Trust and Open" AXButton; sleep 30; snap 4b-project; }
 
-          ./axdrive press createWorkflow: AXMenuItem; sleep 20; snap 5-create-workflow
+          ./axdrive press Continue AXButton; sleep 2
+          # Menu items are only re-validated when their menu opens, so open and close it on each check
+          t=0; ok=no
+          while [ $t -lt 600 ]; do
+            ./axdrive press Integrate AXMenuBarItem >/dev/null; sleep 1
+            ./axdrive enabled createWorkflow: && ok=yes
+            osascript -e 'tell application "System Events" to key code 53'
+            [ $ok = yes ] && break
+            sleep 19; t=$((t+20))
+          done
+          echo "Create Workflow enabled=$ok after about ${t}s"; snap 5-packages-done
+          ./axdrive press createWorkflow: AXMenuItem; sleep 25; snap 6-create-workflow
           ./axdrive press Cancel AXButton; sleep 3
 
           osascript -e 'tell application "Xcode" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "," using command down'
-          sleep 10; snap 6-settings
-          for r in AXButton AXRadioButton AXRow AXStaticText; do ./axdrive press "Apple Accounts" $r && break; ./axdrive press "Accounts" $r && break; done
-          sleep 5; snap 7-accounts
+          sleep 8; ./axdrive select "Apple Accounts"; sleep 5; snap 7-accounts
+          for b in "Add Apple Account…" "Add Account…" "Add Apple Account" "Sign In…" "Add"; do ./axdrive press "$b" AXButton && break; done
+          sleep 12; snap 8-sign-in
           exit 0
       - uses: actions/upload-artifact@v6
         if: always()

@@ -53,6 +53,24 @@ case "press":
         if hit { exit(0) }
     }
     print("NOT FOUND: \(want)"); exit(1)
+case "select":  // select the sidebar or table row that contains the text
+    for w in windows {
+        let hit = walk(w, 0, 30) { e, _ in
+            guard text(e, "AXRole") == "AXRow" else { return false }
+            guard walk(e, 0, 5, { c, _ in names.contains { text(c, $0) == args[1] } }) else { return false }
+            let r = AXUIElementSetAttributeValue(e, kAXSelectedAttribute as CFString, kCFBooleanTrue).rawValue
+            print("selected row \(args[1]) result=\(r)"); return true
+        }
+        if hit { exit(0) }
+    }
+    print("ROW NOT FOUND: \(args[1])"); exit(1)
+case "enabled":  // exit 0 if the menu item is enabled
+    var on = false
+    if let menu { _ = walk(menu, 0, 8) { e, _ in
+        guard text(e, "AXIdentifier") == args[1] else { return false }
+        on = text(e, "AXEnabled") == "1"; return true
+    } }
+    exit(on ? 0 : 1)
 case "switches-off":
     for w in windows {
         _ = walk(w, 0, 30) { e, _ in
